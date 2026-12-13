@@ -81,7 +81,8 @@ jobs:
           </project>
           EOF
           rm -rf /tmp/smali-libs
-          mvn -q -f /tmp/smali-pom.xml dependency:copy-dependencies \
+          mvn -q -f /tmp/smali-pom.xml \
+            org.apache.maven.plugins:maven-dependency-plugin:3.6.1:copy-dependencies \
             -DincludeScope=runtime -DoutputDirectory=/tmp/smali-libs
           sudo tee /usr/local/bin/smali >/dev/null <<'EOF'
           #!/usr/bin/env bash
