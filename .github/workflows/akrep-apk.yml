@@ -10,6 +10,8 @@ permissions:
 
 env:
   DATABASE_URL: postgresql://akrep:akrep@127.0.0.1:5432/akrep
+  ANDROID_HOME: /usr/local/lib/android/sdk
+  ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
 
 jobs:
   build-apk:
@@ -41,12 +43,10 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Install Android build tools
         shell: bash
         run: |
+          yes | sdkmanager --sdk_root="$ANDROID_HOME" --licenses >/dev/null
           sdkmanager --sdk_root="$ANDROID_HOME" \
             'platform-tools' \
             'platforms;android-35' \
