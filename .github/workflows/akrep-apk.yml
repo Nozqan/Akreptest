@@ -121,19 +121,14 @@ jobs:
           cat > /tmp/akrep-payload.json <<'JSON'
           {
             "mode": "capability_1_direct",
-            "appName": "AKREP GitHub Test",
-            "packageName": "com.akrep.github.test",
+            "appName": "AKREP Android Engine",
+            "packageName": "com.akrep.engine",
             "versionCode": 1,
-            "versionName": "1.0.0-ci",
+            "versionName": "1.0.0",
             "permissions": [
               "android.permission.INTERNET",
               "android.permission.ACCESS_NETWORK_STATE"
-            ],
-            "targetUrl": "file:///android_asset/www/index.html",
-            "customWebFiles": [{
-              "path": "index.html",
-              "content": "<!doctype html><html lang='tr'><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>AKREP GitHub Test</title><body style='background:#090d16;color:#fff;font-family:sans-serif;display:grid;place-items:center;min-height:100vh;text-align:center'><main><h1>AKREP APK Test</h1><p>GitHub Actions tarafından üretildi.</p></main></body></html>"
-            }]
+            ]
           }
           JSON
           curl -fsS -X POST http://127.0.0.1:3000/api/build-apk \
@@ -142,16 +137,16 @@ jobs:
           test "$(jq -r '.success' /tmp/akrep-result.json)" = "true"
           APK_NAME="$(jq -r '.apkFilename' /tmp/akrep-result.json)"
           test -n "$APK_NAME" && test "$APK_NAME" != "null"
-          cp "public/generated-apks/$APK_NAME" "akrep-github-test.apk"
+          cp "public/generated-apks/$APK_NAME" "akrep-android-engine.apk"
 
       - name: Verify APK signature
-        run: apksigner verify --verbose akrep-github-test.apk
+        run: apksigner verify --verbose akrep-android-engine.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: akrep-github-test-apk
-          path: akrep-github-test.apk
+          name: akrep-android-engine-apk
+          path: akrep-android-engine.apk
           if-no-files-found: error
           retention-days: 7
 
