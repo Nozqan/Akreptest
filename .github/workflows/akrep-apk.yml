@@ -1,0 +1,162 @@
+name: Akrep APK Test Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  DATABASE_URL: postgresql://akrep:akrep@127.0.0.1:5432/akrep
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install JavaScript dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Next.js production build
+        run: npm run build
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android build tools
+        shell: bash
+        run: |
+          sdkmanager --sdk_root="$ANDROID_HOME" \
+            'platform-tools' \
+            'platforms;android-35' \
+            'build-tools;35.0.0'
+          sudo mkdir -p /usr/share/android-framework-res
+          sudo ln -sf "$ANDROID_HOME/platforms/android-35/data/res/framework-res.apk" \
+            /usr/share/android-framework-res/framework-res.apk
+          echo "$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+
+      - name: Install smali CLI
+        shell: bash
+        run: |
+          cat > /tmp/smali-pom.xml <<'EOF'
+          <project xmlns="http://maven.apache.org/POM/4.0.0">
+            <modelVersion>4.0.0</modelVersion>
+            <groupId>ci</groupId>
+            <artifactId>smali-ci</artifactId>
+            <version>1.0.0</version>
+            <dependencies>
+              <dependency>
+                <groupId>org.smali</groupId>
+                <artifactId>smali</artifactId>
+                <version>2.5.2</version>
+              </dependency>
+            </dependencies>
+          </project>
+          EOF
+          rm -rf /tmp/smali-libs
+          mvn -q -f /tmp/smali-pom.xml dependency:copy-dependencies \
+            -DincludeScope=runtime -DoutputDirectory=/tmp/smali-libs
+          sudo tee /usr/local/bin/smali >/dev/null <<'EOF'
+          #!/usr/bin/env bash
+          exec java -cp '/tmp/smali-libs/*' org.jf.smali.Main "$@"
+          EOF
+          sudo chmod +x /usr/local/bin/smali
+          smali --version
+
+      - name: Create test signing key
+        shell: bash
+        run: |
+          sudo mkdir -p /app/keystore
+          sudo keytool -genkeypair -v \
+            -keystore /app/keystore/akrep.keystore \
+            -storepass akrep2026 \
+            -keypass akrep2026 \
+            -alias akrep_key \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname 'CN=AKREP Test, OU=CI, O=AKREP, L=Unknown, ST=Unknown, C=TR'
+
+      - name: Start Next.js test server
+        shell: bash
+        run: |
+          npm run start -- -p 3000 > /tmp/akrep-next.log 2>&1 &
+          echo $! > /tmp/akrep-next.pid
+          for i in {1..30}; do
+            if curl -fsS http://127.0.0.1:3000/api/health >/dev/null; then
+              break
+            fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:3000/api/health
+
+      - name: Build signed APK through API
+        shell: bash
+        run: |
+          cat > /tmp/akrep-payload.json <<'JSON'
+          {
+            "mode": "capability_1_direct",
+            "appName": "AKREP GitHub Test",
+            "packageName": "com.akrep.github.test",
+            "versionCode": 1,
+            "versionName": "1.0.0-ci",
+            "permissions": [
+              "android.permission.INTERNET",
+              "android.permission.ACCESS_NETWORK_STATE"
+            ],
+            "targetUrl": "file:///android_asset/www/index.html",
+            "customWebFiles": [{
+              "path": "index.html",
+              "content": "<!doctype html><html lang='tr'><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>AKREP GitHub Test</title><body style='background:#090d16;color:#fff;font-family:sans-serif;display:grid;place-items:center;min-height:100vh;text-align:center'><main><h1>AKREP APK Test</h1><p>GitHub Actions tarafından üretildi.</p></main></body></html>"
+            }]
+          }
+          JSON
+          curl -fsS -X POST http://127.0.0.1:3000/api/build-apk \
+            -H 'content-type: application/json' \
+            --data-binary @/tmp/akrep-payload.json | tee /tmp/akrep-result.json
+          test "$(jq -r '.success' /tmp/akrep-result.json)" = "true"
+          APK_NAME="$(jq -r '.apkFilename' /tmp/akrep-result.json)"
+          test -n "$APK_NAME" && test "$APK_NAME" != "null"
+          cp "public/generated-apks/$APK_NAME" "akrep-github-test.apk"
+
+      - name: Verify APK signature
+        run: apksigner verify --verbose akrep-github-test.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: akrep-github-test-apk
+          path: akrep-github-test.apk
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload build logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: akrep-build-logs
+          path: |
+            /tmp/akrep-next.log
+            /tmp/akrep-result.json
+          if-no-files-found: ignore
+          retention-days: 7
