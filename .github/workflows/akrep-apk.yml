@@ -53,7 +53,10 @@ jobs:
             'platforms;android-35' \
             'build-tools;35.0.0'
           FRAMEWORK_RES="$(find "$ANDROID_HOME" -path '*/platforms/android-35/data/res/framework-res.apk' -print -quit)"
-          test -n "$FRAMEWORK_RES"
+          if [ -z "$FRAMEWORK_RES" ]; then
+            FRAMEWORK_RES="$ANDROID_HOME/platforms/android-35/android.jar"
+          fi
+          test -f "$FRAMEWORK_RES"
           sudo mkdir -p /usr/share/android-framework-res
           sudo ln -sf "$FRAMEWORK_RES" /usr/share/android-framework-res/framework-res.apk
           echo "$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_PATH"
