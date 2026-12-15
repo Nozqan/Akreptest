@@ -60,6 +60,7 @@ jobs:
             KEY_PASSWORD='akrep-free-ci-key'
           fi
           keytool -genkeypair -v \
+            -storetype JKS \
             -keystore "$KEYSTORE_PATH" \
             -storepass "$STORE_PASSWORD" \
             -keypass "$KEY_PASSWORD" \
